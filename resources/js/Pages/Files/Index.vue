@@ -1,175 +1,207 @@
-        <script setup>
-        import { ref } from 'vue'
-        import { router } from '@inertiajs/vue3'
-        import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue'
-        import Modal from '@/Components/Modal.vue'
+<script setup>
+import { ref } from 'vue'
+import { router } from '@inertiajs/vue3'
+import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue'
+import Modal from '@/Components/Modal.vue'
 
+const props = defineProps({
+    files: Array,
+    currentPath: String
+})
 
-        const props = defineProps({
-            files: Array,
-            currentPath: String
-        })
+const currentPath = ref(props.currentPath || '/')
 
-        const currentPath = ref(props.currentPath || '/')
+// ---------------- SELECTION ----------------
+const selected = ref([])
+const lastSelectedIndex = ref(null)
 
-        // modal states
-        const showFolderModal = ref(false)
-        const showUploadModal = ref(false)
+const handleSelect = (event, file, index) => {
+    // SHIFT → range select
+    if (event.shiftKey && lastSelectedIndex.value !== null) {
+        const start = Math.min(lastSelectedIndex.value, index)
+        const end = Math.max(lastSelectedIndex.value, index)
 
-        const navigateTo = (index) => {
-    const parts = currentPath.value.split('/').filter(Boolean)
-    const newPath = '/' + parts.slice(0, index + 1).join('/')
+        const range = props.files.slice(start, end + 1).map(f => f.id)
+        selected.value = Array.from(new Set([...selected.value, ...range]))
+    }
 
+    // CTRL / CMD → toggle
+    else if (event.ctrlKey || event.metaKey) {
+        if (selected.value.includes(file.id)) {
+            selected.value = selected.value.filter(id => id !== file.id)
+        } else {
+            selected.value.push(file.id)
+        }
+        lastSelectedIndex.value = index
+    }
+
+    // NORMAL CLICK
+    else {
+        selected.value = [file.id]
+        lastSelectedIndex.value = index
+    }
+}
+
+// ---------------- NAVIGATION ----------------
+const buildPath = (base, name) => {
+    return base === '/' ? `/${name}` : `${base}/${name}`
+}
+
+const openFolder = (folder) => {
+    const newPath = buildPath(folder.path, folder.name)
     currentPath.value = newPath
     router.get('/files', { path: newPath })
 }
-        // form states
-        const folderName = ref('')
-        const file = ref(null)
 
-        // helper to build path
-        const buildPath = (base, name) => {
-            return base === '/' ? `/${name}` : `${base}/${name}`
+const navigateTo = (index) => {
+    const parts = currentPath.value.split('/').filter(Boolean)
+    const newPath = '/' + parts.slice(0, index + 1).join('/')
+    currentPath.value = newPath
+    router.get('/files', { path: newPath })
+}
+
+// ---------------- ACTIONS ----------------
+const deleteSelected = () => {
+    if (selected.value.length === 0) return
+
+    router.post('/files/bulk-delete', {
+        ids: selected.value
+    }, {
+        onSuccess: () => selected.value = []
+    })
+}
+
+// ---------------- MODALS ----------------
+const showFolderModal = ref(false)
+const showUploadModal = ref(false)
+
+const folderName = ref('')
+const file = ref(null)
+
+const createFolder = () => {
+    router.post('/files', {
+        name: folderName.value,
+        path: currentPath.value,
+        type: 'folder'
+    }, {
+        onSuccess: () => {
+            showFolderModal.value = false
+            folderName.value = ''
         }
+    })
+}
 
-        // open folder
-        const openFolder = (folder) => {
-            const newPath = buildPath(folder.path, folder.name)
-            currentPath.value = newPath
+// ---------------- MULTI UPLOAD ----------------
+const uploadFile = () => {
+    const formData = new FormData()
 
-            router.get('/files', { path: newPath })
+    for (let i = 0; i < file.value.length; i++) {
+        formData.append('file[]', file.value[i])
+    }
+
+    formData.append('path', currentPath.value)
+    formData.append('type', 'file')
+
+    router.post('/files', formData, {
+        forceFormData: true,
+        onSuccess: () => {
+            showUploadModal.value = false
+            file.value = null
         }
+    })
+}
+</script>
 
-        // go back
-        const goBack = () => {
-            if (currentPath.value === '/') return
-
-            const parts = currentPath.value.split('/').filter(Boolean)
-            parts.pop()
-
-            const newPath = '/' + parts.join('/')
-            currentPath.value = newPath === '/' ? '/' : newPath
-
-            router.get('/files', { path: newPath })
-        }
-
-        // create folder
-        const createFolder = () => {
-            router.post('/files', {
-                name: folderName.value,
-                path: currentPath.value,
-                type: 'folder'
-            }, {
-                onSuccess: () => {
-                    showFolderModal.value = false
-                    folderName.value = ''
-                }
-            })
-        }
-
-        // upload file
-        const uploadFile = () => {
-            const formData = new FormData()
-            formData.append('name', file.value.name)
-            formData.append('path', currentPath.value)
-            formData.append('type', 'file')
-            formData.append('file', file.value)
-
-            router.post('/files', formData, {
-                forceFormData: true,
-                onSuccess: () => {
-                    showUploadModal.value = false
-                    file.value = null
-                }
-            })
-        }
-        </script>
-
-  <template>
+<template>
 <AuthenticatedLayout>
+
 <div class="flex h-screen bg-gray-900 text-gray-200">
 
     <!-- Sidebar -->
-    <div class="w-64 bg-gray-800 shadow-lg p-4">
+    <div class="w-64 bg-gray-800 p-4">
         <h2 class="text-xl font-bold mb-6 text-green-400">My Drive</h2>
 
         <div class="flex flex-col gap-3">
             <button @click="showUploadModal = true"
-                class="bg-green-600 hover:bg-green-700 text-white p-2 rounded">
-                ⬆ Upload
+                class="bg-green-600 p-2 rounded">
+                Upload
             </button>
 
             <button @click="showFolderModal = true"
-                class="bg-blue-600 hover:bg-blue-700 text-white p-2 rounded">
-                + New Folder
+                class="bg-blue-600 p-2 rounded">
+                New Folder
             </button>
         </div>
     </div>
 
     <!-- Main -->
-    <div class="flex-1 p-6 overflow-auto">
+    <div class="flex-1 p-6 overflow-auto" @click.self="selected = []">
 
         <!-- Breadcrumb -->
-        <div class="mb-4 flex items-center gap-2 text-sm text-gray-400">
-            <span class="cursor-pointer hover:text-white"
-                  @click="router.get('/files', { path: '/' })">
+        <div class="mb-4 text-sm text-gray-400">
+            <span @click="router.get('/files', { path: '/' })" class="cursor-pointer">
                 Root
             </span>
 
             <template v-for="(part, index) in currentPath.split('/').filter(Boolean)" :key="index">
-                <span>/</span>
-                <span class="cursor-pointer hover:text-white"
-                      @click="navigateTo(index)">
-                    {{ part }}
-                </span>
+                / <span @click="navigateTo(index)" class="cursor-pointer">{{ part }}</span>
             </template>
         </div>
 
-        <!-- Grid -->
+        <!-- ACTION BAR -->
+        <div v-if="selected.length > 0"
+            class="mb-4 bg-gray-800 p-3 rounded flex justify-between">
+            <span>{{ selected.length }} selected</span>
+
+            <button @click="deleteSelected"
+                class="bg-red-600 px-3 py-1 rounded">
+                Delete
+            </button>
+        </div>
+
+        <!-- GRID -->
         <div class="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-4">
 
-            <div v-for="f in files"
+            <div v-for="(f, index) in files"
                 :key="f.id"
-                class="bg-gray-800 rounded-xl p-4 hover:bg-gray-700 hover:scale-105 transition shadow">
+                @click="handleSelect($event, f, index)"
+                class="bg-gray-800 p-4 rounded-xl cursor-pointer transition"
+                :class="selected.includes(f.id) 
+                    ? 'bg-blue-600/40 border border-blue-400 scale-105'
+                    : 'hover:bg-gray-700 hover:scale-105'">
 
-                <!-- Icon + Name -->
-                <div @click="f.type === 'folder' && openFolder(f)"
-                     class="flex flex-col items-center text-center cursor-pointer">
+                <!-- ICON -->
+                <div @dblclick="f.type === 'folder' && openFolder(f)"
+                     class="flex flex-col items-center">
 
                     <div class="text-5xl mb-2">
-                        <span v-if="f.type === 'folder'" class="text-yellow-400">📁</span>
-                        <span v-else class="text-gray-300">📄</span>
+                        <span v-if="f.type === 'folder'">📁</span>
+                        <span v-else>📄</span>
                     </div>
 
-                    <p class="text-sm font-semibold truncate w-full">
+                    <p class="text-sm truncate w-full text-center">
                         {{ f.name }}
                     </p>
                 </div>
 
-                <!-- Actions -->
-                <div class="flex justify-between mt-3 text-xs">
-
+                <!-- ACTION -->
+                <div class="flex justify-between mt-2 text-xs">
                     <a v-if="f.file_path"
                        :href="`/storage/${f.file_path}`"
-                       target="_blank"
-                       class="text-green-400 hover:underline">
+                       target="_blank">
                         Open
                     </a>
 
-                    <button @click="router.delete(`/files/${f.id}`)"
-                        class="text-red-400 hover:underline">
+                    <button @click.stop="router.delete(`/files/${f.id}`)">
                         Delete
                     </button>
-
                 </div>
             </div>
 
-            <!-- Empty -->
-            <div v-if="files.length === 0"
-                 class="col-span-full text-center text-gray-500">
-                Empty folder 😶
-            </div>
+        </div>
 
+        <div v-if="files.length === 0" class="text-center text-gray-500 mt-10">
+            Empty folder
         </div>
 
     </div>
@@ -177,16 +209,11 @@
 
 <!-- Folder Modal -->
 <Modal :show="showFolderModal" @close="showFolderModal = false">
-    <div class="p-6 bg-gray-800 text-gray-200 rounded">
-        <h2 class="text-lg font-bold mb-4">Create Folder</h2>
+    <div class="p-6 bg-gray-800">
+        <input v-model="folderName" placeholder="Folder name"
+            class="w-full p-2 mb-4 bg-gray-700"/>
 
-        <input v-model="folderName"
-            type="text"
-            placeholder="Folder name"
-            class="w-full bg-gray-700 border border-gray-600 p-2 rounded mb-4 text-white"/>
-
-        <button @click="createFolder"
-            class="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded">
+        <button @click="createFolder" class="bg-blue-600 px-4 py-2">
             Create
         </button>
     </div>
@@ -194,18 +221,12 @@
 
 <!-- Upload Modal -->
 <Modal :show="showUploadModal" @close="showUploadModal = false">
-    <div class="p-6 bg-gray-800 text-gray-200 rounded">
-        <h2 class="text-lg font-bold mb-4">
-            Upload File
-            <i class="pi pi-upload ml-2 text-green-400"></i>
-        </h2>
+    <div class="p-6 bg-gray-800">
+        <input type="file" multiple
+            @change="e => file = e.target.files"
+            class="mb-4"/>
 
-        <input type="file"
-            @change="e => file = e.target.files[0]"
-            class="mb-4 text-gray-300"/>
-
-        <button @click="uploadFile"
-            class="bg-green-600 hover:bg-green-700 text-white px-4 py-2 rounded">
+        <button @click="uploadFile" class="bg-green-600 px-4 py-2">
             Upload
         </button>
     </div>

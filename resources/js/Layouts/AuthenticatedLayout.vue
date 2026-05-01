@@ -33,18 +33,20 @@ const showingNavigationDropdown = ref(false);
                             <div
                                 class="hidden space-x-4 sm:-my-px sm:ms-10 sm:flex"
                             >
-                                <!-- <NavLink
+                                <NavLink
                                     :href="route('dashboard')"
                                     :active="route().current('dashboard')"
+                                    class="text-green-500 text-xl"
                                 >
                                     Dashboard
-                                </NavLink> -->
+                                </NavLink>
                                 <NavLink
                                     :href="route('files.index')"
                                     :active="route().current('files.index')"
                                     class="text-green-500 text-xl"
                                 >
-                                    Welcome {{ $page.props.auth.user.name }}
+                                Files
+                                    <!-- Welcome {{ $page.props.auth.user.name }} -->
                                 </NavLink>
                             </div>
                         </div>

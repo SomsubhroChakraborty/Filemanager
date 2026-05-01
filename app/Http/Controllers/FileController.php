@@ -21,7 +21,8 @@ class FileController extends Controller
 
     return Inertia::render('Files/Index', [
         'files' => $files,
-        'currentPath' => $path
+        'currentPath' => $path,
+
     ]); 
     }
 
@@ -29,32 +30,41 @@ class FileController extends Controller
 public function store(Request $request)
 {
     $validated = $request->validate([
-        'name' => 'required',
         'path' => 'required',
         'type' => 'required|in:file,folder',
-        'file' => 'nullable|file'
+        'file' => 'required_if:type,file|array',
+        'file.*' => 'file'
     ]);
 
-    $filePath = null;
+    // 📁 Folder creation
+    if ($request->type === 'folder') {
+        File::create([
+            'name' => $request->name,
+            'path' => $request->path,
+            'type' => 'folder',
+            'user_id' => Auth::id(),
+        ]);
 
-    // store file if exists
-    if ($request->type === 'file' && $request->hasFile('file')) {
-        $filePath = $request->file('file')->store(
-            trim($validated['path'], '/'),
-            'public'
-        );
+        return back();
     }
 
-    File::create([
-        'name' => $validated['name'],
-        'path' => $validated['path'],
-        'type' => $validated['type'],
-        'user_id' => Auth::id(),
-        // optional but IMPORTANT
-        'file_path' => $filePath
-    ]);
+    // 📄 Multiple file upload
+    foreach ($request->file('file') as $uploadedFile) {
+        $filePath = $uploadedFile->store(
+            trim($request->path, '/'),
+            'public'
+        );
 
-    return redirect()->back();
+        File::create([
+            'name' => $uploadedFile->getClientOriginalName(),
+            'path' => $request->path,
+            'type' => 'file',
+            'user_id' => Auth::id(),
+            'file_path' => $filePath
+        ]);
+    }
+
+    return back();
 }
 
     // Show single file (optional page)
